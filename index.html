@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RxGuardian RespiraTrack | Clinical Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        medical: { 50: '#f0f9ff', 100: '#e0f2fe', 500: '#0ea5e9', 600: '#0284c7', 900: '#0c4a6e' },
+                        slate: { 800: '#1e293b', 900: '#0f172a' }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'Kanit', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Kanit:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { font-family: 'Inter', 'Kanit', sans-serif; background-color: #f8fafc; }
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.3s ease; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+        /* Custom Scrollbar for clinical look */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        #canvas-container canvas { border-radius: 0.75rem; box-shadow: inset 0 2px 4px 0 rgb(0 0 0 / 0.05); }
+    </style>
+</head>
+<body class="text-slate-800 h-screen overflow-hidden flex">
+
+<div id="app" class="flex w-full h-full" v-cloak>
+    
+    <aside class="w-64 bg-white border-r border-slate-200 flex flex-col justify-between shadow-sm z-20 transition-all duration-300">
+        <div>
+            <div class="h-16 flex items-center px-6 border-b border-slate-100">
+                <i class="fa-solid fa-lungs text-medical-600 text-2xl mr-3"></i>
+                <h1 class="font-bold text-xl tracking-tight text-slate-900">RxGuardian<span class="text-medical-600">.</span></h1>
+            </div>
+            <nav class="p-4 space-y-2">
+                <button @click="currentView = 'register'" :class="['w-full flex items-center px-4 py-3 rounded-lg text-sm font-medium transition-colors', currentView === 'register' ? 'bg-medical-50 text-medical-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900']">
+                    <i class="fa-solid fa-user-plus w-6"></i> {{ t.nav.register }}
+                </button>
+                <button @click="currentView = 'assessment'" :class="['w-full flex items-center px-4 py-3 rounded-lg text-sm font-medium transition-colors', currentView === 'assessment' ? 'bg-medical-50 text-medical-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900']">
+                    <i class="fa-solid fa-notes-medical w-6"></i> {{ t.nav.assessment }}
+                </button>
+                <button @click="currentView = 'dashboard'" :class="['w-full flex items-center px-4 py-3 rounded-lg text-sm font-medium transition-colors', currentView === 'dashboard' ? 'bg-medical-50 text-medical-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900']">
+                    <i class="fa-solid fa-chart-line w-6"></i> {{ t.nav.dashboard }}
+                </button>
+            </nav>
+        </div>
+        <div class="p-4 border-t border-slate-100">
+            <div class="flex items-center justify-between bg-slate-50 p-2 rounded-lg border border-slate-200">
+                <span class="text-xs font-semibold text-slate-500 px-2">LANG / ภาษา</span>
+                <div class="flex space-x-1">
+                    <button @click="lang = 'en'" :class="['px-2 py-1 text-xs rounded font-bold', lang === 'en' ? 'bg-white shadow text-medical-600' : 'text-slate-400']">EN</button>
+                    <button @click="lang = 'th'" :class="['px-2 py-1 text-xs rounded font-bold', lang === 'th' ? 'bg-white shadow text-medical-600' : 'text-slate-400']">TH</button>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col h-full bg-slate-50 overflow-y-auto relative">
+        <header class="h-16 bg-white/80 backdrop-blur-md border-b border-slate-200 flex items-center justify-between px-8 sticky top-0 z-10">
+            <h2 class="text-lg font-semibold text-slate-800">{{ currentViewTitle }}</h2>
+            <div class="flex items-center space-x-4">
+                <div class="flex items-center space-x-2 text-sm text-slate-500 bg-white px-3 py-1.5 rounded-full border border-slate-200 shadow-sm">
+                    <div :class="['w-2.5 h-2.5 rounded-full', isConnected ? 'bg-green-500' : 'bg-red-500']"></div>
+                    <span>{{ isConnected ? t.status.connected : t.status.disconnected }}</span>
+                </div>
+                <button v-if="!isConnected" @click="connectDevice" class="bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-sm flex items-center">
+                    <i class="fa-brands fa-usb mr-2"></i> {{ t.btn.connect }}
+                </button>
+                <div class="w-8 h-8 rounded-full bg-medical-100 text-medical-600 flex items-center justify-center font-bold border border-medical-200">
+                    MD
+                </div>
+            </div>
+        </header>
+
+        <div class="p-8 max-w-7xl mx-auto w-full">
+            <transition name="fade" mode="out-in">
+                
+                <div v-if="currentView === 'register'" class="space-y-6">
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-8">
+                        <h3 class="text-xl font-semibold mb-6 border-b pb-4">{{ t.reg.patientInfo }}</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-2">{{ t.reg.fname }}</label>
+                                <input type="text" class="w-full border-slate-300 rounded-lg shadow-sm focus:ring-medical-500 focus:border-medical-500 bg-slate-50 px-4 py-2 border outline-none" placeholder="John">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-2">{{ t.reg.lname }}</label>
+                                <input type="text" class="w-full border-slate-300 rounded-lg shadow-sm focus:ring-medical-500 focus:border-medical-500 bg-slate-50 px-4 py-2 border outline-none" placeholder="Doe">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-2">{{ t.reg.hospitalId }}</label>
+                                <input type="text" class="w-full border-slate-300 rounded-lg shadow-sm focus:ring-medical-500 focus:border-medical-500 bg-slate-50 px-4 py-2 border outline-none" placeholder="HN-12345678">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-2">{{ t.reg.dob }}</label>
+                                <input type="date" class="w-full border-slate-300 rounded-lg shadow-sm focus:ring-medical-500 focus:border-medical-500 bg-slate-50 px-4 py-2 border outline-none">
+                            </div>
+                        </div>
+
+                        <h3 class="text-xl font-semibold mb-6 mt-10 border-b pb-4">{{ t.reg.deviceSetup }}</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-2">{{ t.reg.inhalerType }}</label>
+                                <select class="w-full border-slate-300 rounded-lg shadow-sm focus:ring-medical-500 focus:border-medical-500 bg-slate-50 px-4 py-2 border outline-none">
+                                    <option>pMDI (Pressurized Metered-Dose Inhaler)</option>
+                                    <option>DPI (Dry Powder Inhaler)</option>
+                                    <option>SMI (Soft Mist Inhaler)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-2">{{ t.reg.macAddress }} (M5Stack Module)</label>
+                                <div class="flex">
+                                    <input type="text" class="w-full border-slate-300 rounded-l-lg shadow-sm focus:ring-medical-500 focus:border-medical-500 bg-slate-50 px-4 py-2 border outline-none" placeholder="00:1B:44:11:3A:B7">
+                                    <button class="bg-slate-200 px-4 rounded-r-lg border border-l-0 border-slate-300 hover:bg-slate-300 transition"><i class="fa-solid fa-satellite-dish"></i></button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-8 flex justify-end">
+                            <button @click="currentView = 'assessment'" class="bg-medical-600 hover:bg-medical-700 text-white font-medium px-6 py-2.5 rounded-lg shadow-sm transition-colors">
+                                {{ t.btn.saveNext }} <i class="fa-solid fa-arrow-right ml-2"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div v-else-if="currentView === 'assessment'" class="space-y-6">
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-8">
+                        <div class="mb-8">
+                            <h3 class="text-xl font-semibold text-slate-800">{{ t.assess.title }}</h3>
+                            <p class="text-sm text-slate-500 mt-1">{{ t.assess.subtitle }}</p>
+                        </div>
+                        
+                        <div class="space-y-8">
+                            <div v-for="(q, index) in clinicalQuestions" :key="index" class="p-5 bg-slate-50 rounded-lg border border-slate-100">
+                                <p class="font-medium text-slate-800 mb-4"><span class="text-medical-600 mr-2">Q{{index+1}}.</span> {{ q.question[lang] }}</p>
+                                <div v-if="q.type === 'radio'" class="space-y-2">
+                                    <label v-for="(opt, oIdx) in q.options" :key="oIdx" class="flex items-center p-3 border border-slate-200 rounded-md bg-white cursor-pointer hover:border-medical-300 transition">
+                                        <input type="radio" :name="'q'+index" class="w-4 h-4 text-medical-600 focus:ring-medical-500 border-gray-300">
+                                        <span class="ml-3 text-sm text-slate-700">{{ opt[lang] }}</span>
+                                    </label>
+                                </div>
+                                <div v-else-if="q.type === 'slider'" class="px-2">
+                                    <input type="range" min="0" max="10" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-medical-600">
+                                    <div class="flex justify-between text-xs text-slate-500 mt-2">
+                                        <span>{{ q.labels.min[lang] }}</span>
+                                        <span>{{ q.labels.max[lang] }}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-8 flex justify-between">
+                            <button @click="currentView = 'register'" class="bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 font-medium px-6 py-2.5 rounded-lg shadow-sm transition-colors">
+                                <i class="fa-solid fa-arrow-left mr-2"></i> {{ t.btn.back }} 
+                            </button>
+                            <button @click="initDashboard" class="bg-medical-600 hover:bg-medical-700 text-white font-medium px-6 py-2.5 rounded-lg shadow-sm transition-colors">
+                                {{ t.btn.completeAssessment }} <i class="fa-solid fa-check-circle ml-2"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div v-else-if="currentView === 'dashboard'" class="grid grid-cols-12 gap-6">
+                    
+                    <div class="col-span-12 lg:col-span-5 space-y-6">
+                        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-1 flex flex-col h-[400px] relative overflow-hidden">
+                            <div class="absolute top-4 left-4 z-10 bg-white/90 backdrop-blur text-xs font-semibold px-3 py-1.5 rounded-md border border-slate-200 shadow-sm text-slate-700 flex items-center">
+                                <div class="w-2 h-2 rounded-full bg-red-500 animate-pulse mr-2" v-if="isConnected"></div>
+                                {{ t.dash.liveKinematics }}
+                            </div>
+                            <div id="canvas-container" class="w-full h-full bg-slate-100 rounded-lg"></div>
+                        </div>
+
+                        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                            <h3 class="text-sm font-bold text-slate-800 uppercase tracking-wider mb-4">{{ t.dash.telemetry }}</h3>
+                            <div class="grid grid-cols-3 gap-4">
+                                <div class="bg-slate-50 p-4 rounded-lg border border-slate-100 text-center">
+                                    <p class="text-xs text-slate-500 mb-1 font-medium">ROLL (X)</p>
+                                    <p class="text-2xl font-bold text-slate-800">{{ telemetry.roll.toFixed(1) }}°</p>
+                                </div>
+                                <div class="bg-slate-50 p-4 rounded-lg border border-slate-100 text-center">
+                                    <p class="text-xs text-slate-500 mb-1 font-medium">PITCH (Y)</p>
+                                    <p :class="['text-2xl font-bold', isPitchOptimal ? 'text-green-500' : 'text-red-500']">{{ telemetry.pitch.toFixed(1) }}°</p>
+                                </div>
+                                <div class="bg-slate-50 p-4 rounded-lg border border-slate-100 text-center">
+                                    <p class="text-xs text-slate-500 mb-1 font-medium">YAW (Z)</p>
+                                    <p class="text-2xl font-bold text-slate-800">{{ telemetry.yaw.toFixed(1) }}°</p>
+                                </div>
+                            </div>
+                            
+                            <div class="mt-6 p-4 rounded-lg border flex items-start" :class="isPitchOptimal ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'">
+                                <i :class="['fa-solid mt-0.5 mr-3 text-lg', isPitchOptimal ? 'fa-circle-check text-green-500' : 'fa-triangle-exclamation text-red-500']"></i>
+                                <div>
+                                    <p :class="['text-sm font-bold', isPitchOptimal ? 'text-green-800' : 'text-red-800']">
+                                        {{ isPitchOptimal ? t.dash.optimalPos : t.dash.suboptimalPos }}
+                                    </p>
+                                    <p :class="['text-xs mt-1', isPitchOptimal ? 'text-green-600' : 'text-red-600']">
+                                        {{ isPitchOptimal ? t.dash.optimalDesc : t.dash.suboptimalDesc }}
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-span-12 lg:col-span-7 space-y-6">
+                        
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                                <p class="text-xs font-medium text-slate-500">{{ t.dash.usageCount }}</p>
+                                <p class="text-2xl font-bold text-slate-800 mt-1">24 <span class="text-sm font-normal text-slate-400">/mo</span></p>
+                            </div>
+                            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                                <p class="text-xs font-medium text-slate-500">{{ t.dash.techScore }}</p>
+                                <p class="text-2xl font-bold text-medical-600 mt-1">86<span class="text-sm font-normal text-medical-400">%</span></p>
+                            </div>
+                            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                                <p class="text-xs font-medium text-slate-500">{{ t.dash.adherence }}</p>
+                                <p class="text-2xl font-bold text-green-500 mt-1">92<span class="text-sm font-normal text-green-300">%</span></p>
+                            </div>
+                            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                                <p class="text-xs font-medium text-slate-500">{{ t.dash.exacerbationRisk }}</p>
+                                <p class="text-2xl font-bold text-amber-500 mt-1">Low</p>
+                            </div>
+                        </div>
+
+                        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                            <div class="flex justify-between items-center mb-6">
+                                <div>
+                                    <h3 class="text-base font-bold text-slate-800">{{ t.dash.chartTitle }}</h3>
+                                    <p class="text-xs text-slate-500">{{ t.dash.chartSub }}</p>
+                                </div>
+                                <select class="text-xs border-slate-200 rounded-md bg-slate-50 text-slate-600">
+                                    <option>Last 30 Days</option>
+                                    <option>Last 3 Months</option>
+                                </select>
+                            </div>
+                            <div class="relative h-64 w-full">
+                                <canvas id="analyticsChart"></canvas>
+                            </div>
+                        </div>
+
+                        <div class="bg-gradient-to-br from-slate-900 to-slate-800 rounded-xl shadow-md p-6 text-white relative overflow-hidden">
+                            <div class="absolute top-0 right-0 -mt-4 -mr-4 text-slate-700 opacity-20">
+                                <i class="fa-solid fa-microchip text-9xl"></i>
+                            </div>
+                            <h3 class="text-sm font-bold uppercase tracking-widest text-medical-400 mb-4 flex items-center">
+                                <i class="fa-solid fa-wand-magic-sparkles mr-2"></i> {{ t.dash.aiAnalysis }}
+                            </h3>
+                            <p class="text-slate-300 text-sm leading-relaxed mb-4 w-5/6">
+                                {{ lang === 'en' ? 'Analysis of kinematics indicates a slight forward tilt (avg. -15° Pitch) during actuation, which may lead to oropharyngeal deposition rather than optimal lung delivery. Recommendation: Maintain an upright 90° posture and tilt the head slightly back before actuation.' : 'การวิเคราะห์ทางจลนศาสตร์พบการก้มหน้าไปข้างหน้าเล็กน้อย (ค่าเฉลี่ย Pitch -15°) ระหว่างการกดยา ซึ่งอาจทำให้ยาตกค้างในช่องปากมากกว่าลงสู่ปอด คำแนะนำ: รักษามุมตั้งฉาก 90° และเงยหน้าเล็กน้อยก่อนกดยา' }}
+                            </p>
+                            <div class="flex space-x-2">
+                                <span class="bg-white/10 px-2 py-1 rounded text-xs text-slate-300">Kinematic Decay Detected</span>
+                                <span class="bg-white/10 px-2 py-1 rounded text-xs text-slate-300">Action Required</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </transition>
+        </div>
+    </main>
+</div>
+
+<script>
+const { createApp, ref, computed, onMounted, nextTick } = Vue;
+
+const app = createApp({
+    setup() {
+        // --- State Management ---
+        const lang = ref('en');
+        const currentView = ref('dashboard'); // Default to dashboard for immediate demo
+        const isConnected = ref(false);
+        let port = null;
+        let reader = null;
+
+        const telemetry = ref({ roll: 0, pitch: 0, yaw: 0 });
+        
+        // pMDI Optimal Pitch logic (Assumes upright holding is around 0 degrees Pitch depending on sensor mounting)
+        // Here we assume -10 to +10 degrees is the optimal vertical alignment.
+        const isPitchOptimal = computed(() => {
+            return Math.abs(telemetry.value.pitch) <= 15;
+        });
+
+        // --- I18n Dictionary ---
+        const dictionary = {
+            en: {
+                nav: { register: 'Patient Registration', assessment: 'Medical Assessment', dashboard: 'Clinical Dashboard' },
+                status: { connected: 'Device Online', disconnected: 'Device Offline' },
+                btn: { connect: 'Connect M5Stack', saveNext: 'Save & Continue', back: 'Back', completeAssessment: 'Generate Dashboard' },
+                reg: { patientInfo: 'Patient Demographics', fname: 'First Name', lname: 'Last Name', hospitalId: 'Hospital ID (HN)', dob: 'Date of Birth', deviceSetup: 'Hardware Provisioning', inhalerType: 'Inhaler Protocol', macAddress: 'MAC Address' },
+                assess: { title: 'Respiratory Health Assessment', subtitle: 'Determine baseline severity and trigger factors.' },
+                dash: { 
+                    liveKinematics: 'LIVE 3D KINEMATICS', telemetry: 'Device Orientation Data', 
+                    optimalPos: 'Optimal Technique Detected', suboptimalPos: 'Suboptimal Technique',
+                    optimalDesc: 'Pitch angle is within therapeutic limits. Drug delivery optimized.',
+                    suboptimalDesc: 'Tilt angle excessive. Risk of oral deposition. Correct posture required.',
+                    usageCount: 'Monthly Usage', techScore: 'Technique Score', adherence: 'Adherence', exacerbationRisk: 'Exacerbation Risk',
+                    chartTitle: 'Technique Degradation vs. Usage', chartSub: 'AI predictive model of actuation efficacy over time.',
+                    aiAnalysis: 'AI Predictive Insights'
+                }
+            },
+            th: {
+                nav: { register: 'ลงทะเบียนผู้ป่วย', assessment: 'แบบประเมินทางการแพทย์', dashboard: 'แดชบอร์ดคลินิก' },
+                status: { connected: 'เชื่อมต่ออุปกรณ์แล้ว', disconnected: 'ตัดการเชื่อมต่อ' },
+                btn: { connect: 'เชื่อมต่อ M5Stack', saveNext: 'บันทึกและถัดไป', back: 'ย้อนกลับ', completeAssessment: 'สร้างแดชบอร์ด' },
+                reg: { patientInfo: 'ข้อมูลพื้นฐานผู้ป่วย', fname: 'ชื่อจริง', lname: 'นามสกุล', hospitalId: 'รหัสประจำตัวผู้ป่วย (HN)', dob: 'วันเดือนปีเกิด', deviceSetup: 'ตั้งค่าอุปกรณ์', inhalerType: 'ประเภทกระบอกพ่นยา', macAddress: 'รหัส MAC Address' },
+                assess: { title: 'แบบประเมินสุขภาพทางเดินหายใจ', subtitle: 'วิเคราะห์ระดับความรุนแรงและปัจจัยกระตุ้น' },
+                dash: { 
+                    liveKinematics: 'การจำลอง 3 มิติแบบเรียลไทม์', telemetry: 'ข้อมูลองศาอุปกรณ์', 
+                    optimalPos: 'องศาการพ่นยาถูกต้อง', suboptimalPos: 'องศาการพ่นยาไม่เหมาะสม',
+                    optimalDesc: 'มุม Pitch อยู่ในเกณฑ์มาตรฐาน การนำส่งยามีประสิทธิภาพสูงสุด',
+                    suboptimalDesc: 'อุปกรณ์เอียงเกินไป เสี่ยงที่ยาจะตกค้างในช่องปาก กรุณาปรับท่าทาง',
+                    usageCount: 'การใช้งานรายเดือน', techScore: 'คะแนนเทคนิค', adherence: 'ความสม่ำเสมอ', exacerbationRisk: 'ความเสี่ยงกำเริบ',
+                    chartTitle: 'การเสื่อมถอยของเทคนิคเทียบกับการใช้งาน', chartSub: 'โมเดล AI คาดการณ์ประสิทธิภาพการกดยา',
+                    aiAnalysis: 'ผลการวิเคราะห์เชิงลึกจาก AI'
+                }
+            }
+        };
+
+        const t = computed(() => dictionary[lang.value]);
+        const currentViewTitle = computed(() => {
+            if(currentView.value === 'register') return t.value.nav.register;
+            if(currentView.value === 'assessment') return t.value.nav.assessment;
+            return t.value.nav.dashboard;
+        });
+
+        // --- Questionnaire Data ---
+        const clinicalQuestions = [
+            {
+                type: 'radio',
+                question: { en: 'How often do you experience asthma symptoms (wheezing, shortness of breath) during the day?', th: 'คุณมีอาการหอบหืด (หายใจเสียงหวีด, แน่นหน้าอก) ระหว่างวันบ่อยแค่ไหน?' },
+                options: [
+                    { en: 'Never or rarely (≤ 2 days/week)', th: 'ไม่เคย หรือ น้อยมาก (≤ 2 วัน/สัปดาห์)' },
+                    { en: 'Several times a week', th: 'หลายครั้งต่อสัปดาห์' },
+                    { en: 'Daily', th: 'ทุกวัน' },
+                    { en: 'Throughout the day', th: 'ตลอดทั้งวัน' }
+                ]
+            },
+            {
+                type: 'slider',
+                question: { en: 'Rate your confidence in using the pMDI device correctly (0 = Low, 10 = High).', th: 'ประเมินความมั่นใจในการใช้งานกระบอกพ่นยา pMDI อย่างถูกต้อง (0 = ต่ำ, 10 = สูง)' },
+                labels: { min: { en: 'Not Confident', th: 'ไม่มั่นใจเลย' }, max: { en: 'Very Confident', th: 'มั่นใจมาก' } }
+            }
+            // สามารถเพิ่มคำถามระดับคลินิกอื่นๆ ได้ที่นี่
+        ];
+
+        // --- Three.js Implementation ---
+        let scene, camera, renderer, inhalerGroup;
+        const initThreeJS = () => {
+            const container = document.getElementById('canvas-container');
+            if (!container) return;
+            container.innerHTML = ''; // Clear existing
+
+            scene = new THREE.Scene();
+            // Clean medical background color (Tailwind slate-100)
+            scene.background = new THREE.Color(0xf1f5f9);
+
+            camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+            camera.position.set(3, 2, 6); // Positioned for an isometric view
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // Advanced Lighting for Professional Look
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+            scene.add(ambientLight);
+            
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+            dirLight.position.set(5, 10, 5);
+            dirLight.castShadow = true;
+            dirLight.shadow.bias = -0.001;
+            scene.add(dirLight);
+
+            const fillLight = new THREE.PointLight(0x0ea5e9, 0.3); // Medical blue subtle fill
+            fillLight.position.set(-5, 0, -5);
+            scene.add(fillLight);
+
+            // Grid helper
+            const gridHelper = new THREE.GridHelper(10, 20, 0x0ea5e9, 0xdcdcdc);
+            gridHelper.position.y = -2;
+            gridHelper.material.opacity = 0.2;
+            gridHelper.material.transparent = true;
+            scene.add(gridHelper);
+
+            // Constructing a high-fidelity pMDI Inhaler
+            inhalerGroup = new THREE.Group();
+
+            // 1. Canister (Aluminum look)
+            const canisterGeo = new THREE.CylinderGeometry(0.35, 0.35, 1.2, 32);
+            const canisterMat = new THREE.MeshStandardMaterial({ 
+                color: 0xe2e8f0, metalness: 0.8, roughness: 0.2 
+            });
+            const canister = new THREE.Mesh(canisterGeo, canisterMat);
+            canister.position.set(0, 0.8, 0);
+            canister.castShadow = true;
+
+            // 2. Actuator Body (Medical Plastic - Blue)
+            const bodyGeo = new THREE.CylinderGeometry(0.4, 0.4, 1.6, 32);
+            const bodyMat = new THREE.MeshStandardMaterial({ 
+                color: 0x0ea5e9, roughness: 0.4, metalness: 0.1 
+            });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.position.set(0, 0, 0);
+            body.castShadow = true;
+
+            // 3. Mouthpiece (L-shape part)
+            const mpGeo = new THREE.CylinderGeometry(0.3, 0.35, 0.8, 32);
+            const mpMat = new THREE.MeshStandardMaterial({ 
+                color: 0x0ea5e9, roughness: 0.4, metalness: 0.1 
+            });
+            const mouthpiece = new THREE.Mesh(mpGeo, mpMat);
+            mouthpiece.rotation.x = Math.PI / 2;
+            mouthpiece.position.set(0, -0.6, 0.4);
+            mouthpiece.castShadow = true;
+
+            // Group them
+            inhalerGroup.add(canister);
+            inhalerGroup.add(body);
+            inhalerGroup.add(mouthpiece);
+
+            // Origin alignment (Align center of rotation to user's hand approx)
+            inhalerGroup.position.set(0, 0, 0);
+            scene.add(inhalerGroup);
+
+            // Axis Helper (X=Red, Y=Green, Z=Blue) to show professional tracking
+            const axesHelper = new THREE.AxesHelper(2);
+            scene.add(axesHelper);
+
+            camera.lookAt(0, 0, 0);
+
+            const animate = function () {
+                requestAnimationFrame(animate);
+                // Idle animation if not connected
+                if(!isConnected.value && inhalerGroup) {
+                    inhalerGroup.rotation.y += 0.005;
+                    inhalerGroup.position.y = Math.sin(Date.now() * 0.002) * 0.1;
+                }
+                renderer.render(scene, camera);
+            };
+            animate();
+
+            // Resize handler
+            window.addEventListener('resize', () => {
+                if(!container) return;
+                camera.aspect = container.clientWidth / container.clientHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(container.clientWidth, container.clientHeight);
+            });
+        };
+
+        // --- Chart.js Implementation ---
+        let analyticsChart = null;
+        const initChart = () => {
+            const ctx = document.getElementById('analyticsChart');
+            if (!ctx) return;
+            
+            if(analyticsChart) analyticsChart.destroy();
+
+            // Dummy data showing technique decay vs time
+            const labels = ['Week 1', 'Week 2', 'Week 3', 'Week 4'];
+            const data = {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'Technique Score (%)',
+                        data: [95, 92, 85, 78],
+                        borderColor: '#0ea5e9', // Medical blue
+                        backgroundColor: 'rgba(14, 165, 233, 0.1)',
+                        tension: 0.4,
+                        fill: true,
+                        yAxisID: 'y',
+                    },
+                    {
+                        label: 'Inhaler Usage (Puffs)',
+                        data: [12, 14, 20, 28], // Rising usage = potential exacerbation
+                        borderColor: '#f59e0b', // Amber
+                        backgroundColor: '#f59e0b',
+                        type: 'bar',
+                        yAxisID: 'y1',
+                        borderRadius: 4
+                    }
+                ]
+            };
+
+            analyticsChart = new Chart(ctx, {
+                type: 'line',
+                data: data,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 6, font: { family: 'Inter' } } }
+                    },
+                    scales: {
+                        y: { type: 'linear', display: true, position: 'left', min: 0, max: 100,
+                             grid: { color: '#f1f5f9' }, title: { display: true, text: 'Score (%)' }
+                        },
+                        y1: { type: 'linear', display: true, position: 'right', min: 0, max: 40,
+                              grid: { drawOnChartArea: false }, title: { display: true, text: 'Count' }
+                        }
+                    }
+                }
+            });
+        };
+
+        // --- Web Serial API Logic ---
+        const connectDevice = async () => {
+            try {
+                port = await navigator.serial.requestPort();
+                await port.open({ baudRate: 115200 });
+                isConnected.value = true;
+                
+                // Reset rotation to manual control
+                if(inhalerGroup) {
+                    inhalerGroup.position.y = 0;
+                    inhalerGroup.rotation.y = 0;
+                }
+
+                readSerialData();
+            } catch (error) {
+                console.error('Connection error:', error);
+                alert("Failed to connect to M5Stack. Ensure driver is installed and tab has permissions.");
+            }
+        };
+
+        const readSerialData = async () => {
+            const textDecoder = new TextDecoderStream();
+            const readableStreamClosed = port.readable.pipeTo(textDecoder.writable);
+            reader = textDecoder.readable.getReader();
+            let buffer = "";
+
+            try {
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    
+                    buffer += value;
+                    let lines = buffer.split('\n');
+                    buffer = lines.pop(); 
+
+                    for (let line of lines) {
+                        parseKinematics(line);
+                    }
+                }
+            } catch (error) {
+                console.error("Read error:", error);
+                isConnected.value = false;
+            } finally {
+                reader.releaseLock();
+            }
+        };
+
+        const parseKinematics = (line) => {
+            // Parses format: Roll: 10.5 Pitch: -5.2 Yaw: 45.0
+            const regex = /Roll:\s*([-\d.]+)\s*Pitch:\s*([-\d.]+)\s*Yaw:\s*([-\d.]+)/;
+            const match = line.match(regex);
+
+            if (match && inhalerGroup) {
+                const roll = parseFloat(match[1]);
+                const pitch = parseFloat(match[2]);
+                const yaw = parseFloat(match[3]);
+
+                // Update Vue state for UI text
+                telemetry.value.roll = roll;
+                telemetry.value.pitch = pitch;
+                telemetry.value.yaw = yaw;
+
+                // 3D Rotation Math (Convert degrees to Radian + Apply calibration offset)
+                const degToRad = Math.PI / 180;
+                
+                // Calibration to make model match the M5StickC orientation natively
+                // Depending on how the IMU is mounted, adjust these offsets.
+                const rollOffset = -90; 
+                const pitchOffset = 0;
+                
+                inhalerGroup.rotation.x = (roll + rollOffset) * degToRad;  
+                inhalerGroup.rotation.z = -(pitch + pitchOffset) * degToRad; 
+                inhalerGroup.rotation.y = -yaw * degToRad;   
+            }
+        };
+
+        // --- Lifecycle Hooks ---
+        const initDashboard = () => {
+            currentView.value = 'dashboard';
+            // Wait for DOM to update and render canvas/chart containers
+            nextTick(() => {
+                initThreeJS();
+                initChart();
+            });
+        };
+
+        // Watch for view changes to re-init components if needed
+        Vue.watch(currentView, (newVal) => {
+            if(newVal === 'dashboard') {
+                nextTick(() => {
+                    initThreeJS();
+                    initChart();
+                });
+            }
+        });
+
+        onMounted(() => {
+            if(currentView.value === 'dashboard') {
+                initThreeJS();
+                initChart();
+            }
+        });
+
+        return {
+            lang, t, currentView, currentViewTitle, isConnected,
+            connectDevice, telemetry, isPitchOptimal,
+            clinicalQuestions, initDashboard
+        };
+    }
+});
+
+app.mount('#app');
+</script>
+
+</body>
+</html>
